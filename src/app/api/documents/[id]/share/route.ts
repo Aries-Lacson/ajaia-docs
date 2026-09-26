@@ -119,3 +119,90 @@ export async function POST(
     );
   }
 }
+
+export async function DELETE(
+  request: NextRequest,
+  context: RouteContext
+) {
+  try {
+    const { id } = await context.params;
+    const body = await request.json();
+
+    const ownerId =
+      typeof body.ownerId === "string" ? body.ownerId.trim() : "";
+
+    const userId =
+      typeof body.userId === "string" ? body.userId.trim() : "";
+
+    if (!ownerId || !userId) {
+      return NextResponse.json(
+        { error: "ownerId and userId are required." },
+        { status: 400 }
+      );
+    }
+
+    const document = await prisma.document.findUnique({
+      where: {
+        id,
+      },
+      select: {
+        id: true,
+        ownerId: true,
+      },
+    });
+
+    if (!document) {
+      return NextResponse.json(
+        { error: "Document not found." },
+        { status: 404 }
+      );
+    }
+
+    if (document.ownerId !== ownerId) {
+      return NextResponse.json(
+        { error: "Only the document owner can revoke access." },
+        { status: 403 }
+      );
+    }
+
+    const existingShare = await prisma.documentShare.findUnique({
+      where: {
+        documentId_userId: {
+          documentId: id,
+          userId,
+        },
+      },
+    });
+
+    if (!existingShare) {
+      return NextResponse.json(
+        {
+          error:
+            "This user does not currently have shared access.",
+        },
+        { status: 404 }
+      );
+    }
+
+    await prisma.documentShare.delete({
+      where: {
+        documentId_userId: {
+          documentId: id,
+          userId,
+        },
+      },
+    });
+
+    return NextResponse.json({
+      success: true,
+      userId,
+    });
+  } catch (error) {
+    console.error("Failed to revoke document access:", error);
+
+    return NextResponse.json(
+      { error: "Unable to revoke document access." },
+      { status: 500 }
+    );
+  }
+}

@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import { EditorContent, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import Underline from "@tiptap/extension-underline";
-import type { DocumentItem } from "@/lib/types";
+import type { DocumentItem, User } from "@/lib/types";
 
 type RichTextEditorProps = {
   document: DocumentItem;
@@ -19,15 +19,41 @@ type DocumentChanges = {
   content?: string;
 };
 
+type SharedAccess = {
+  id: string;
+  documentId: string;
+  userId: string;
+  createdAt: string;
+  user: User;
+};
+
 export default function RichTextEditor({
   document,
   currentUserId,
   onDocumentUpdated,
 }: RichTextEditorProps) {
   const [title, setTitle] = useState(document.title);
-  const [saveState, setSaveState] = useState<SaveState>("saved");
+  const [saveState, setSaveState] =
+    useState<SaveState>("saved");
 
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [shareOpen, setShareOpen] = useState(false);
+  const [shareUsers, setShareUsers] = useState<User[]>([]);
+  const [currentShares, setCurrentShares] = useState<
+    SharedAccess[]
+  >([]);
+
+  const [recipientId, setRecipientId] = useState("");
+  const [loadingShareUsers, setLoadingShareUsers] =
+    useState(false);
+  const [sharing, setSharing] = useState(false);
+  const [revokingUserId, setRevokingUserId] = useState("");
+
+  const [shareError, setShareError] = useState("");
+  const [shareSuccess, setShareSuccess] = useState("");
+
+  const timerRef =
+    useRef<ReturnType<typeof setTimeout> | null>(null);
+
   const pendingChangesRef = useRef<DocumentChanges>({});
   const generationRef = useRef(0);
 
@@ -36,21 +62,26 @@ export default function RichTextEditor({
     generation: number
   ) {
     try {
-      const response = await fetch(`/api/documents/${document.id}`, {
-        method: "PATCH",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          userId: currentUserId,
-          ...changes,
-        }),
-      });
+      const response = await fetch(
+        `/api/documents/${document.id}`,
+        {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            userId: currentUserId,
+            ...changes,
+          }),
+        }
+      );
 
       const body = await response.json();
 
       if (!response.ok) {
-        throw new Error(body?.error ?? "Unable to save document.");
+        throw new Error(
+          body?.error ?? "Unable to save document."
+        );
       }
 
       onDocumentUpdated(body);
@@ -74,6 +105,7 @@ export default function RichTextEditor({
     };
 
     generationRef.current += 1;
+
     const generation = generationRef.current;
 
     setSaveState("saving");
@@ -84,6 +116,7 @@ export default function RichTextEditor({
 
     timerRef.current = setTimeout(() => {
       const pendingChanges = pendingChangesRef.current;
+
       pendingChangesRef.current = {};
 
       void saveChanges(pendingChanges, generation);
@@ -102,9 +135,11 @@ export default function RichTextEditor({
     };
 
     const pendingChanges = pendingChangesRef.current;
+
     pendingChangesRef.current = {};
 
     generationRef.current += 1;
+
     const generation = generationRef.current;
 
     setSaveState("saving");
@@ -112,23 +147,222 @@ export default function RichTextEditor({
     void saveChanges(pendingChanges, generation);
   }
 
+  async function openShareModal() {
+    try {
+      setShareOpen(true);
+      setLoadingShareUsers(true);
+      setShareError("");
+      setShareSuccess("");
+      setRecipientId("");
+
+      const [usersResponse, documentResponse] =
+        await Promise.all([
+          fetch("/api/users"),
+          fetch(
+            `/api/documents/${document.id}?userId=${encodeURIComponent(
+              currentUserId
+            )}`,
+            {
+              cache: "no-store",
+            }
+          ),
+        ]);
+
+      if (!usersResponse.ok) {
+        throw new Error("Unable to load users.");
+      }
+
+      if (!documentResponse.ok) {
+        throw new Error(
+          "Unable to load document access."
+        );
+      }
+
+      const users: User[] = await usersResponse.json();
+
+      const documentDetails = await documentResponse.json();
+
+      const shares: SharedAccess[] =
+        documentDetails.shares ?? [];
+
+      setCurrentShares(shares);
+
+      const alreadySharedIds = new Set(
+        shares.map((share) => share.userId)
+      );
+
+      const availableUsers = users.filter(
+        (user) =>
+          user.id !== document.ownerId &&
+          !alreadySharedIds.has(user.id)
+      );
+
+      setShareUsers(availableUsers);
+      setRecipientId(availableUsers[0]?.id ?? "");
+    } catch (error) {
+      setShareError(
+        error instanceof Error
+          ? error.message
+          : "Unable to load sharing information."
+      );
+    } finally {
+      setLoadingShareUsers(false);
+    }
+  }
+
+  async function shareDocument() {
+    if (!recipientId || sharing) {
+      return;
+    }
+
+    try {
+      setSharing(true);
+      setShareError("");
+      setShareSuccess("");
+
+      const response = await fetch(
+        `/api/documents/${document.id}/share`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            ownerId: currentUserId,
+            userId: recipientId,
+          }),
+        }
+      );
+
+      const body: SharedAccess & {
+        error?: string;
+      } = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          body.error ?? "Unable to share document."
+        );
+      }
+
+      setCurrentShares((current) => [
+        ...current,
+        body,
+      ]);
+
+      const remainingUsers = shareUsers.filter(
+        (user) => user.id !== recipientId
+      );
+
+      setShareUsers(remainingUsers);
+      setRecipientId(remainingUsers[0]?.id ?? "");
+
+      setShareSuccess(
+        `Shared with ${
+          body.user?.name ?? "selected user"
+        }.`
+      );
+    } catch (error) {
+      setShareError(
+        error instanceof Error
+          ? error.message
+          : "Unable to share document."
+      );
+    } finally {
+      setSharing(false);
+    }
+  }
+
+  async function revokeAccess(userId: string) {
+    if (revokingUserId) {
+      return;
+    }
+
+    try {
+      setRevokingUserId(userId);
+      setShareError("");
+      setShareSuccess("");
+
+      const removedShare = currentShares.find(
+        (share) => share.userId === userId
+      );
+
+      const response = await fetch(
+        `/api/documents/${document.id}/share`,
+        {
+          method: "DELETE",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            ownerId: currentUserId,
+            userId,
+          }),
+        }
+      );
+
+      const body = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          body?.error ?? "Unable to revoke access."
+        );
+      }
+
+      setCurrentShares((current) =>
+        current.filter(
+          (share) => share.userId !== userId
+        )
+      );
+
+      if (removedShare) {
+        const restoredUsers = [
+          ...shareUsers,
+          removedShare.user,
+        ].sort((a, b) =>
+          a.name.localeCompare(b.name)
+        );
+
+        setShareUsers(restoredUsers);
+
+        if (!recipientId) {
+          setRecipientId(
+            restoredUsers[0]?.id ?? ""
+          );
+        }
+      }
+
+      setShareSuccess(
+        `Removed access for ${
+          removedShare?.user.name ?? "selected user"
+        }.`
+      );
+    } catch (error) {
+      setShareError(
+        error instanceof Error
+          ? error.message
+          : "Unable to revoke access."
+      );
+    } finally {
+      setRevokingUserId("");
+    }
+  }
+
   const editor = useEditor({
     immediatelyRender: false,
-    extensions: [
-      StarterKit,
-      Underline,
-    ],
+    extensions: [StarterKit, Underline],
     content: document.content || "<p></p>",
     editorProps: {
       attributes: {
         class: "tiptap",
       },
     },
+
     onUpdate({ editor }) {
       queueSave({
         content: editor.getHTML(),
       });
     },
+
     onBlur({ editor }) {
       saveNow({
         content: editor.getHTML(),
@@ -136,150 +370,392 @@ export default function RichTextEditor({
     },
   });
 
+  const isOwner =
+    document.ownerId === currentUserId;
+
   return (
-    <div className="mx-auto max-w-4xl">
-      <div className="mb-5 flex items-start justify-between gap-4">
-        <div className="min-w-0 flex-1">
-          <p className="mb-1 text-xs font-medium uppercase tracking-[0.08em] text-[#98a2b3]">
-            {document.ownerId === currentUserId
-              ? "Owned by you"
-              : `Shared by ${document.owner.name}`}
-          </p>
+    <>
+      <div className="mx-auto max-w-4xl">
+        <div className="mb-5 flex items-start justify-between gap-4">
+          <div className="min-w-0 flex-1">
+            <p className="mb-1 text-xs font-medium uppercase tracking-[0.08em] text-[#98a2b3]">
+              {isOwner
+                ? "Owned by you"
+                : `Shared by ${document.owner.name}`}
+            </p>
 
-          <input
-            value={title}
-            aria-label="Document title"
-            onChange={(event) => {
-              setTitle(event.target.value);
-            }}
-            onBlur={() => {
-              const trimmedTitle = title.trim();
+            <input
+              value={title}
+              aria-label="Document title"
+              onChange={(event) => {
+                setTitle(event.target.value);
+              }}
+              onBlur={() => {
+                const trimmedTitle = title.trim();
 
-              if (!trimmedTitle) {
-                const fallbackTitle = "Untitled document";
+                if (!trimmedTitle) {
+                  const fallbackTitle =
+                    "Untitled document";
 
-                setTitle(fallbackTitle);
+                  setTitle(fallbackTitle);
 
-                saveNow({
-                  title: fallbackTitle,
-                });
+                  saveNow({
+                    title: fallbackTitle,
+                  });
 
-                return;
-              }
+                  return;
+                }
 
-              setTitle(trimmedTitle);
+                setTitle(trimmedTitle);
 
-              if (trimmedTitle !== document.title) {
-                saveNow({
-                  title: trimmedTitle,
-                });
-              }
-            }}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") {
-                event.preventDefault();
-                event.currentTarget.blur();
-              }
-            }}
-            className="w-full border-0 bg-transparent p-0 text-2xl font-semibold tracking-tight text-[#172033] outline-none"
-          />
+                if (
+                  trimmedTitle !== document.title
+                ) {
+                  saveNow({
+                    title: trimmedTitle,
+                  });
+                }
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  event.currentTarget.blur();
+                }
+              }}
+              className="w-full border-0 bg-transparent p-0 text-2xl font-semibold tracking-tight text-[#172033] outline-none"
+            />
+          </div>
+
+          <div className="flex shrink-0 items-center gap-2 pt-5">
+            <SaveIndicator state={saveState} />
+
+            {isOwner && (
+              <button
+                type="button"
+                onClick={() => {
+                  void openShareModal();
+                }}
+                className="rounded-lg border border-[#d8dee9] bg-white px-4 py-2 text-sm font-medium text-[#344054] transition hover:bg-[#f8fafc]"
+              >
+                Share
+              </button>
+            )}
+          </div>
         </div>
 
-        <div className="flex shrink-0 items-center gap-2 pt-5">
-          <SaveIndicator state={saveState} />
+        <div className="overflow-hidden rounded-xl border border-[#e3e8f0] bg-white shadow-sm">
+          <div className="flex flex-wrap items-center gap-1 border-b border-[#e9edf3] bg-[#fbfcfe] px-4 py-2">
+            <ToolbarButton
+              label="B"
+              title="Bold"
+              active={editor?.isActive("bold")}
+              onClick={() =>
+                editor
+                  ?.chain()
+                  .focus()
+                  .toggleBold()
+                  .run()
+              }
+            />
 
-          <button
-            type="button"
-            className="rounded-lg border border-[#d8dee9] bg-white px-4 py-2 text-sm font-medium text-[#344054] transition hover:bg-[#f8fafc]"
-          >
-            Share
-          </button>
+            <ToolbarButton
+              label="I"
+              title="Italic"
+              active={editor?.isActive("italic")}
+              onClick={() =>
+                editor
+                  ?.chain()
+                  .focus()
+                  .toggleItalic()
+                  .run()
+              }
+            />
+
+            <ToolbarButton
+              label="U"
+              title="Underline"
+              active={editor?.isActive(
+                "underline"
+              )}
+              onClick={() =>
+                editor
+                  ?.chain()
+                  .focus()
+                  .toggleUnderline()
+                  .run()
+              }
+            />
+
+            <div className="mx-1 h-6 w-px bg-[#e3e8f0]" />
+
+            <ToolbarButton
+              label="H1"
+              title="Heading 1"
+              active={editor?.isActive(
+                "heading",
+                {
+                  level: 1,
+                }
+              )}
+              onClick={() =>
+                editor
+                  ?.chain()
+                  .focus()
+                  .toggleHeading({
+                    level: 1,
+                  })
+                  .run()
+              }
+            />
+
+            <ToolbarButton
+              label="H2"
+              title="Heading 2"
+              active={editor?.isActive(
+                "heading",
+                {
+                  level: 2,
+                }
+              )}
+              onClick={() =>
+                editor
+                  ?.chain()
+                  .focus()
+                  .toggleHeading({
+                    level: 2,
+                  })
+                  .run()
+              }
+            />
+
+            <div className="mx-1 h-6 w-px bg-[#e3e8f0]" />
+
+            <ToolbarButton
+              label="•"
+              title="Bulleted list"
+              active={editor?.isActive(
+                "bulletList"
+              )}
+              onClick={() =>
+                editor
+                  ?.chain()
+                  .focus()
+                  .toggleBulletList()
+                  .run()
+              }
+            />
+
+            <ToolbarButton
+              label="1."
+              title="Numbered list"
+              active={editor?.isActive(
+                "orderedList"
+              )}
+              onClick={() =>
+                editor
+                  ?.chain()
+                  .focus()
+                  .toggleOrderedList()
+                  .run()
+              }
+            />
+          </div>
+
+          <div className="min-h-[620px] px-12 py-10">
+            <EditorContent editor={editor} />
+          </div>
         </div>
       </div>
 
-      <div className="overflow-hidden rounded-xl border border-[#e3e8f0] bg-white shadow-sm">
-        <div className="flex flex-wrap items-center gap-1 border-b border-[#e9edf3] bg-[#fbfcfe] px-4 py-2">
-          <ToolbarButton
-            label="B"
-            title="Bold"
-            active={editor?.isActive("bold")}
-            onClick={() =>
-              editor?.chain().focus().toggleBold().run()
-            }
-          />
+      {shareOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="share-dialog-title"
+        >
+          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
+            <div className="mb-5 flex items-start justify-between gap-4">
+              <div>
+                <h2
+                  id="share-dialog-title"
+                  className="text-lg font-semibold text-[#172033]"
+                >
+                  Share document
+                </h2>
 
-          <ToolbarButton
-            label="I"
-            title="Italic"
-            active={editor?.isActive("italic")}
-            onClick={() =>
-              editor?.chain().focus().toggleItalic().run()
-            }
-          />
+                <p className="mt-1 text-sm text-[#667085]">
+                  Manage access to{" "}
+                  <span className="font-medium text-[#344054]">
+                    {document.title}
+                  </span>
+                  .
+                </p>
+              </div>
 
-          <ToolbarButton
-            label="U"
-            title="Underline"
-            active={editor?.isActive("underline")}
-            onClick={() =>
-              editor?.chain().focus().toggleUnderline().run()
-            }
-          />
+              <button
+                type="button"
+                aria-label="Close share dialog"
+                onClick={() =>
+                  setShareOpen(false)
+                }
+                className="rounded-md px-2 py-1 text-xl leading-none text-[#98a2b3] hover:bg-[#f2f4f7] hover:text-[#475467]"
+              >
+                ×
+              </button>
+            </div>
 
-          <div className="mx-1 h-6 w-px bg-[#e3e8f0]" />
+            {loadingShareUsers ? (
+              <p className="py-4 text-sm text-[#667085]">
+                Loading access...
+              </p>
+            ) : (
+              <>
+                <div>
+                  <label className="mb-2 block text-sm font-medium text-[#344054]">
+                    Share with
+                  </label>
 
-          <ToolbarButton
-            label="H1"
-            title="Heading 1"
-            active={editor?.isActive("heading", { level: 1 })}
-            onClick={() =>
-              editor
-                ?.chain()
-                .focus()
-                .toggleHeading({ level: 1 })
-                .run()
-            }
-          />
+                  {shareUsers.length > 0 ? (
+                    <div className="flex gap-2">
+                      <select
+                        value={recipientId}
+                        onChange={(event) => {
+                          setRecipientId(
+                            event.target.value
+                          );
 
-          <ToolbarButton
-            label="H2"
-            title="Heading 2"
-            active={editor?.isActive("heading", { level: 2 })}
-            onClick={() =>
-              editor
-                ?.chain()
-                .focus()
-                .toggleHeading({ level: 2 })
-                .run()
-            }
-          />
+                          setShareError("");
+                          setShareSuccess("");
+                        }}
+                        className="min-w-0 flex-1 rounded-lg border border-[#d8dee9] bg-white px-3 py-2.5 text-sm text-[#344054] outline-none focus:border-[#3157d5] focus:ring-2 focus:ring-[#3157d5]/10"
+                      >
+                        {shareUsers.map(
+                          (user) => (
+                            <option
+                              key={user.id}
+                              value={user.id}
+                            >
+                              {user.name} —{" "}
+                              {user.email}
+                            </option>
+                          )
+                        )}
+                      </select>
 
-          <div className="mx-1 h-6 w-px bg-[#e3e8f0]" />
+                      <button
+                        type="button"
+                        disabled={
+                          !recipientId ||
+                          sharing
+                        }
+                        onClick={() => {
+                          void shareDocument();
+                        }}
+                        className="rounded-lg bg-[#3157d5] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#2748bb] disabled:cursor-not-allowed disabled:opacity-60"
+                      >
+                        {sharing
+                          ? "Sharing..."
+                          : "Share"}
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="rounded-lg bg-[#f8fafc] px-3 py-3 text-sm text-[#667085]">
+                      All available demo users
+                      already have access.
+                    </div>
+                  )}
+                </div>
 
-          <ToolbarButton
-            label="•"
-            title="Bulleted list"
-            active={editor?.isActive("bulletList")}
-            onClick={() =>
-              editor?.chain().focus().toggleBulletList().run()
-            }
-          />
+                <div className="mt-5 border-t border-[#e9edf3] pt-5">
+                  <h3 className="mb-3 text-sm font-medium text-[#344054]">
+                    People with access
+                  </h3>
 
-          <ToolbarButton
-            label="1."
-            title="Numbered list"
-            active={editor?.isActive("orderedList")}
-            onClick={() =>
-              editor?.chain().focus().toggleOrderedList().run()
-            }
-          />
+                  {currentShares.length ===
+                  0 ? (
+                    <p className="text-sm text-[#98a2b3]">
+                      This document has not
+                      been shared yet.
+                    </p>
+                  ) : (
+                    <div className="space-y-2">
+                      {currentShares.map(
+                        (share) => (
+                          <div
+                            key={share.id}
+                            className="flex items-center justify-between gap-3 rounded-lg border border-[#e9edf3] px-3 py-2.5"
+                          >
+                            <div className="min-w-0">
+                              <p className="truncate text-sm font-medium text-[#344054]">
+                                {
+                                  share.user
+                                    .name
+                                }
+                              </p>
+
+                              <p className="truncate text-xs text-[#98a2b3]">
+                                {
+                                  share.user
+                                    .email
+                                }
+                              </p>
+                            </div>
+
+                            <button
+                              type="button"
+                              disabled={
+                                revokingUserId ===
+                                share.userId
+                              }
+                              onClick={() => {
+                                void revokeAccess(
+                                  share.userId
+                                );
+                              }}
+                              className="shrink-0 rounded-md px-3 py-1.5 text-sm font-medium text-red-600 transition hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
+                            >
+                              {revokingUserId ===
+                              share.userId
+                                ? "Removing..."
+                                : "Remove"}
+                            </button>
+                          </div>
+                        )
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {shareError && (
+                  <div className="mt-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+                    {shareError}
+                  </div>
+                )}
+
+                {shareSuccess && (
+                  <div className="mt-4 rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-700">
+                    {shareSuccess}
+                  </div>
+                )}
+
+                <div className="mt-6 flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setShareOpen(false)
+                    }
+                    className="rounded-lg border border-[#d8dee9] bg-white px-4 py-2 text-sm font-medium text-[#344054] transition hover:bg-[#f8fafc]"
+                  >
+                    Close
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
         </div>
-
-        <div className="min-h-[620px] px-12 py-10">
-          <EditorContent editor={editor} />
-        </div>
-      </div>
-    </div>
+      )}
+    </>
   );
 }
 
