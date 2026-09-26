@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import RichTextEditor from "@/components/rich-text-editor";
 import type {
   DocumentCollection,
   DocumentItem,
@@ -131,14 +132,14 @@ export default function DocumentWorkspace() {
   }, [currentUserId]);
 
   useEffect(() => {
-  const timeoutId = window.setTimeout(() => {
-    void loadDocuments();
-  }, 0);
+    const timeoutId = window.setTimeout(() => {
+      void loadDocuments();
+    }, 0);
 
-  return () => {
-    window.clearTimeout(timeoutId);
-  };
-}, [loadDocuments]);
+    return () => {
+      window.clearTimeout(timeoutId);
+    };
+  }, [loadDocuments]);
 
   async function createDocument() {
     if (!currentUserId || creatingDocument) {
@@ -181,6 +182,21 @@ export default function DocumentWorkspace() {
     } finally {
       setCreatingDocument(false);
     }
+  }
+
+  function handleDocumentUpdated(updatedDocument: DocumentItem) {
+    setDocuments((currentDocuments) => ({
+      owned: currentDocuments.owned.map((document) =>
+        document.id === updatedDocument.id
+          ? updatedDocument
+          : document
+      ),
+      shared: currentDocuments.shared.map((document) =>
+        document.id === updatedDocument.id
+          ? updatedDocument
+          : document
+      ),
+    }));
   }
 
   return (
@@ -269,55 +285,12 @@ export default function DocumentWorkspace() {
 
           {selectedDocument ? (
             <div className="flex-1 p-8">
-              <div className="mx-auto max-w-4xl">
-                <div className="mb-5 flex items-center justify-between">
-                  <div>
-                    <p className="text-xs font-medium uppercase tracking-[0.08em] text-[#98a2b3]">
-                      {selectedDocument.ownerId === currentUserId
-                        ? "Owned by you"
-                        : `Shared by ${selectedDocument.owner.name}`}
-                    </p>
-
-                    <h2 className="mt-1 text-2xl font-semibold tracking-tight text-[#172033]">
-                      {selectedDocument.title}
-                    </h2>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    <span className="rounded-full bg-[#eef2ff] px-3 py-1 text-xs font-medium text-[#3157d5]">
-                      Saved
-                    </span>
-
-                    <button
-                      type="button"
-                      className="rounded-lg border border-[#d8dee9] bg-white px-4 py-2 text-sm font-medium text-[#344054] transition hover:bg-[#f8fafc]"
-                    >
-                      Share
-                    </button>
-                  </div>
-                </div>
-
-                <div className="min-h-[620px] rounded-xl border border-[#e3e8f0] bg-white shadow-sm">
-                  <div className="border-b border-[#eef1f5] px-6 py-3 text-sm text-[#98a2b3]">
-                    Rich-text editor will appear here
-                  </div>
-
-                  <div className="px-12 py-10">
-                    {selectedDocument.content ? (
-                      <div
-                        className="leading-7 text-[#344054]"
-                        dangerouslySetInnerHTML={{
-                          __html: selectedDocument.content,
-                        }}
-                      />
-                    ) : (
-                      <p className="text-[#98a2b3]">
-                        Start writing your document...
-                      </p>
-                    )}
-                  </div>
-                </div>
-              </div>
+              <RichTextEditor
+                key={selectedDocument.id}
+                document={selectedDocument}
+                currentUserId={currentUserId}
+                onDocumentUpdated={handleDocumentUpdated}
+              />
             </div>
           ) : (
             <EmptyState
@@ -366,7 +339,8 @@ function DocumentSection({
       ) : (
         <div className="space-y-1">
           {documents.map((document) => {
-            const selected = document.id === selectedDocumentId;
+            const selected =
+              document.id === selectedDocumentId;
 
             return (
               <button
