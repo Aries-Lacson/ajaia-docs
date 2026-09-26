@@ -3,12 +3,17 @@ import { prisma } from "@/lib/prisma";
 
 export async function GET(request: NextRequest) {
   try {
-    const userId = request.nextUrl.searchParams.get("userId");
+    const userId =
+      request.nextUrl.searchParams.get("userId");
 
     if (!userId) {
       return NextResponse.json(
-        { error: "userId is required." },
-        { status: 400 }
+        {
+          error: "userId is required.",
+        },
+        {
+          status: 400,
+        }
       );
     }
 
@@ -62,11 +67,18 @@ export async function GET(request: NextRequest) {
       shared,
     });
   } catch (error) {
-    console.error("Failed to load documents:", error);
+    console.error(
+      "Failed to load documents:",
+      error
+    );
 
     return NextResponse.json(
-      { error: "Unable to load documents." },
-      { status: 500 }
+      {
+        error: "Unable to load documents.",
+      },
+      {
+        status: 500,
+      }
     );
   }
 }
@@ -76,15 +88,28 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
 
     const userId =
-      typeof body.userId === "string" ? body.userId.trim() : "";
+      typeof body.userId === "string"
+        ? body.userId.trim()
+        : "";
 
     const requestedTitle =
-      typeof body.title === "string" ? body.title.trim() : "";
+      typeof body.title === "string"
+        ? body.title.trim()
+        : "";
+
+    const content =
+      typeof body.content === "string"
+        ? body.content
+        : "";
 
     if (!userId) {
       return NextResponse.json(
-        { error: "userId is required." },
-        { status: 400 }
+        {
+          error: "userId is required.",
+        },
+        {
+          status: 400,
+        }
       );
     }
 
@@ -99,37 +124,51 @@ export async function POST(request: NextRequest) {
 
     if (!user) {
       return NextResponse.json(
-        { error: "User not found." },
-        { status: 404 }
+        {
+          error: "User not found.",
+        },
+        {
+          status: 404,
+        }
       );
     }
 
-    const document = await prisma.document.create({
-      data: {
-        title: requestedTitle || "Untitled document",
-        content: "",
-        ownerId: userId,
-      },
-      include: {
-        owner: {
-          select: {
-            id: true,
-            name: true,
-            email: true,
+    const document =
+      await prisma.document.create({
+        data: {
+          title:
+            requestedTitle ||
+            "Untitled document",
+          content,
+          ownerId: userId,
+        },
+        include: {
+          owner: {
+            select: {
+              id: true,
+              name: true,
+              email: true,
+            },
           },
         },
-      },
-    });
+      });
 
     return NextResponse.json(document, {
       status: 201,
     });
   } catch (error) {
-    console.error("Failed to create document:", error);
+    console.error(
+      "Failed to create document:",
+      error
+    );
 
     return NextResponse.json(
-      { error: "Unable to create document." },
-      { status: 500 }
+      {
+        error: "Unable to create document.",
+      },
+      {
+        status: 500,
+      }
     );
   }
 }
