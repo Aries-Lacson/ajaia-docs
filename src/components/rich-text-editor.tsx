@@ -4,15 +4,26 @@ import { useRef, useState } from "react";
 import { EditorContent, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import Underline from "@tiptap/extension-underline";
-import type { DocumentItem, User } from "@/lib/types";
+
+import { downloadMarkdownFile } from "@/lib/markdown-export";
+
+import type {
+  DocumentItem,
+  User,
+} from "@/lib/types";
 
 type RichTextEditorProps = {
   document: DocumentItem;
   currentUserId: string;
-  onDocumentUpdated: (document: DocumentItem) => void;
+  onDocumentUpdated: (
+    document: DocumentItem
+  ) => void;
 };
 
-type SaveState = "saved" | "saving" | "error";
+type SaveState =
+  | "saved"
+  | "saving"
+  | "error";
 
 type DocumentChanges = {
   title?: string;
@@ -32,29 +43,57 @@ export default function RichTextEditor({
   currentUserId,
   onDocumentUpdated,
 }: RichTextEditorProps) {
-  const [title, setTitle] = useState(document.title);
+  const [title, setTitle] =
+    useState(document.title);
+
   const [saveState, setSaveState] =
     useState<SaveState>("saved");
 
-  const [shareOpen, setShareOpen] = useState(false);
-  const [shareUsers, setShareUsers] = useState<User[]>([]);
-  const [currentShares, setCurrentShares] = useState<
-    SharedAccess[]
-  >([]);
-
-  const [recipientId, setRecipientId] = useState("");
-  const [loadingShareUsers, setLoadingShareUsers] =
+  const [shareOpen, setShareOpen] =
     useState(false);
-  const [sharing, setSharing] = useState(false);
-  const [revokingUserId, setRevokingUserId] = useState("");
 
-  const [shareError, setShareError] = useState("");
-  const [shareSuccess, setShareSuccess] = useState("");
+  const [shareUsers, setShareUsers] =
+    useState<User[]>([]);
+
+  const [
+    currentShares,
+    setCurrentShares,
+  ] = useState<SharedAccess[]>([]);
+
+  const [
+    recipientId,
+    setRecipientId,
+  ] = useState("");
+
+  const [
+    loadingShareUsers,
+    setLoadingShareUsers,
+  ] = useState(false);
+
+  const [sharing, setSharing] =
+    useState(false);
+
+  const [
+    revokingUserId,
+    setRevokingUserId,
+  ] = useState("");
+
+  const [shareError, setShareError] =
+    useState("");
+
+  const [
+    shareSuccess,
+    setShareSuccess,
+  ] = useState("");
 
   const timerRef =
-    useRef<ReturnType<typeof setTimeout> | null>(null);
+    useRef<
+      ReturnType<typeof setTimeout> | null
+    >(null);
 
-  const pendingChangesRef = useRef<DocumentChanges>({});
+  const pendingChangesRef =
+    useRef<DocumentChanges>({});
+
   const generationRef = useRef(0);
 
   async function saveChanges(
@@ -67,7 +106,8 @@ export default function RichTextEditor({
         {
           method: "PATCH",
           headers: {
-            "Content-Type": "application/json",
+            "Content-Type":
+              "application/json",
           },
           body: JSON.stringify({
             userId: currentUserId,
@@ -76,29 +116,42 @@ export default function RichTextEditor({
         }
       );
 
-      const body = await response.json();
+      const body =
+        await response.json();
 
       if (!response.ok) {
         throw new Error(
-          body?.error ?? "Unable to save document."
+          body?.error ??
+            "Unable to save document."
         );
       }
 
       onDocumentUpdated(body);
 
-      if (generation === generationRef.current) {
+      if (
+        generation ===
+        generationRef.current
+      ) {
         setSaveState("saved");
       }
     } catch (error) {
-      console.error("Failed to save document:", error);
+      console.error(
+        "Failed to save document:",
+        error
+      );
 
-      if (generation === generationRef.current) {
+      if (
+        generation ===
+        generationRef.current
+      ) {
         setSaveState("error");
       }
     }
   }
 
-  function queueSave(changes: DocumentChanges) {
+  function queueSave(
+    changes: DocumentChanges
+  ) {
     pendingChangesRef.current = {
       ...pendingChangesRef.current,
       ...changes,
@@ -106,7 +159,8 @@ export default function RichTextEditor({
 
     generationRef.current += 1;
 
-    const generation = generationRef.current;
+    const generation =
+      generationRef.current;
 
     setSaveState("saving");
 
@@ -114,16 +168,25 @@ export default function RichTextEditor({
       clearTimeout(timerRef.current);
     }
 
-    timerRef.current = setTimeout(() => {
-      const pendingChanges = pendingChangesRef.current;
+    timerRef.current = setTimeout(
+      () => {
+        const pendingChanges =
+          pendingChangesRef.current;
 
-      pendingChangesRef.current = {};
+        pendingChangesRef.current = {};
 
-      void saveChanges(pendingChanges, generation);
-    }, 650);
+        void saveChanges(
+          pendingChanges,
+          generation
+        );
+      },
+      650
+    );
   }
 
-  function saveNow(changes: DocumentChanges) {
+  function saveNow(
+    changes: DocumentChanges
+  ) {
     if (timerRef.current) {
       clearTimeout(timerRef.current);
       timerRef.current = null;
@@ -134,17 +197,22 @@ export default function RichTextEditor({
       ...changes,
     };
 
-    const pendingChanges = pendingChangesRef.current;
+    const pendingChanges =
+      pendingChangesRef.current;
 
     pendingChangesRef.current = {};
 
     generationRef.current += 1;
 
-    const generation = generationRef.current;
+    const generation =
+      generationRef.current;
 
     setSaveState("saving");
 
-    void saveChanges(pendingChanges, generation);
+    void saveChanges(
+      pendingChanges,
+      generation
+    );
   }
 
   async function openShareModal() {
@@ -155,21 +223,26 @@ export default function RichTextEditor({
       setShareSuccess("");
       setRecipientId("");
 
-      const [usersResponse, documentResponse] =
-        await Promise.all([
-          fetch("/api/users"),
-          fetch(
-            `/api/documents/${document.id}?userId=${encodeURIComponent(
-              currentUserId
-            )}`,
-            {
-              cache: "no-store",
-            }
-          ),
-        ]);
+      const [
+        usersResponse,
+        documentResponse,
+      ] = await Promise.all([
+        fetch("/api/users"),
+
+        fetch(
+          `/api/documents/${document.id}?userId=${encodeURIComponent(
+            currentUserId
+          )}`,
+          {
+            cache: "no-store",
+          }
+        ),
+      ]);
 
       if (!usersResponse.ok) {
-        throw new Error("Unable to load users.");
+        throw new Error(
+          "Unable to load users."
+        );
       }
 
       if (!documentResponse.ok) {
@@ -178,27 +251,39 @@ export default function RichTextEditor({
         );
       }
 
-      const users: User[] = await usersResponse.json();
+      const users: User[] =
+        await usersResponse.json();
 
-      const documentDetails = await documentResponse.json();
+      const documentDetails =
+        await documentResponse.json();
 
       const shares: SharedAccess[] =
         documentDetails.shares ?? [];
 
       setCurrentShares(shares);
 
-      const alreadySharedIds = new Set(
-        shares.map((share) => share.userId)
-      );
+      const alreadySharedIds =
+        new Set(
+          shares.map(
+            (share) => share.userId
+          )
+        );
 
-      const availableUsers = users.filter(
-        (user) =>
-          user.id !== document.ownerId &&
-          !alreadySharedIds.has(user.id)
-      );
+      const availableUsers =
+        users.filter(
+          (user) =>
+            user.id !==
+              document.ownerId &&
+            !alreadySharedIds.has(
+              user.id
+            )
+        );
 
       setShareUsers(availableUsers);
-      setRecipientId(availableUsers[0]?.id ?? "");
+
+      setRecipientId(
+        availableUsers[0]?.id ?? ""
+      );
     } catch (error) {
       setShareError(
         error instanceof Error
@@ -225,7 +310,8 @@ export default function RichTextEditor({
         {
           method: "POST",
           headers: {
-            "Content-Type": "application/json",
+            "Content-Type":
+              "application/json",
           },
           body: JSON.stringify({
             ownerId: currentUserId,
@@ -240,25 +326,34 @@ export default function RichTextEditor({
 
       if (!response.ok) {
         throw new Error(
-          body.error ?? "Unable to share document."
+          body.error ??
+            "Unable to share document."
         );
       }
 
-      setCurrentShares((current) => [
-        ...current,
-        body,
-      ]);
-
-      const remainingUsers = shareUsers.filter(
-        (user) => user.id !== recipientId
+      setCurrentShares(
+        (current) => [
+          ...current,
+          body,
+        ]
       );
 
+      const remainingUsers =
+        shareUsers.filter(
+          (user) =>
+            user.id !== recipientId
+        );
+
       setShareUsers(remainingUsers);
-      setRecipientId(remainingUsers[0]?.id ?? "");
+
+      setRecipientId(
+        remainingUsers[0]?.id ?? ""
+      );
 
       setShareSuccess(
         `Shared with ${
-          body.user?.name ?? "selected user"
+          body.user?.name ??
+          "selected user"
         }.`
       );
     } catch (error) {
@@ -272,7 +367,9 @@ export default function RichTextEditor({
     }
   }
 
-  async function revokeAccess(userId: string) {
+  async function revokeAccess(
+    userId: string
+  ) {
     if (revokingUserId) {
       return;
     }
@@ -282,16 +379,19 @@ export default function RichTextEditor({
       setShareError("");
       setShareSuccess("");
 
-      const removedShare = currentShares.find(
-        (share) => share.userId === userId
-      );
+      const removedShare =
+        currentShares.find(
+          (share) =>
+            share.userId === userId
+        );
 
       const response = await fetch(
         `/api/documents/${document.id}/share`,
         {
           method: "DELETE",
           headers: {
-            "Content-Type": "application/json",
+            "Content-Type":
+              "application/json",
           },
           body: JSON.stringify({
             ownerId: currentUserId,
@@ -300,18 +400,22 @@ export default function RichTextEditor({
         }
       );
 
-      const body = await response.json();
+      const body =
+        await response.json();
 
       if (!response.ok) {
         throw new Error(
-          body?.error ?? "Unable to revoke access."
+          body?.error ??
+            "Unable to revoke access."
         );
       }
 
-      setCurrentShares((current) =>
-        current.filter(
-          (share) => share.userId !== userId
-        )
+      setCurrentShares(
+        (current) =>
+          current.filter(
+            (share) =>
+              share.userId !== userId
+          )
       );
 
       if (removedShare) {
@@ -333,7 +437,8 @@ export default function RichTextEditor({
 
       setShareSuccess(
         `Removed access for ${
-          removedShare?.user.name ?? "selected user"
+          removedShare?.user.name ??
+          "selected user"
         }.`
       );
     } catch (error) {
@@ -349,8 +454,15 @@ export default function RichTextEditor({
 
   const editor = useEditor({
     immediatelyRender: false,
-    extensions: [StarterKit, Underline],
-    content: document.content || "<p></p>",
+
+    extensions: [
+      StarterKit,
+      Underline,
+    ],
+
+    content:
+      document.content || "<p></p>",
+
     editorProps: {
       attributes: {
         class: "tiptap",
@@ -371,7 +483,19 @@ export default function RichTextEditor({
   });
 
   const isOwner =
-    document.ownerId === currentUserId;
+    document.ownerId ===
+    currentUserId;
+
+  function exportAsMarkdown() {
+    const html =
+      editor?.getHTML() ??
+      document.content;
+
+    downloadMarkdownFile(
+      title,
+      html
+    );
+  }
 
   return (
     <>
@@ -388,19 +512,25 @@ export default function RichTextEditor({
               value={title}
               aria-label="Document title"
               onChange={(event) => {
-                setTitle(event.target.value);
+                setTitle(
+                  event.target.value
+                );
               }}
               onBlur={() => {
-                const trimmedTitle = title.trim();
+                const trimmedTitle =
+                  title.trim();
 
                 if (!trimmedTitle) {
                   const fallbackTitle =
                     "Untitled document";
 
-                  setTitle(fallbackTitle);
+                  setTitle(
+                    fallbackTitle
+                  );
 
                   saveNow({
-                    title: fallbackTitle,
+                    title:
+                      fallbackTitle,
                   });
 
                   return;
@@ -409,16 +539,21 @@ export default function RichTextEditor({
                 setTitle(trimmedTitle);
 
                 if (
-                  trimmedTitle !== document.title
+                  trimmedTitle !==
+                  document.title
                 ) {
                   saveNow({
-                    title: trimmedTitle,
+                    title:
+                      trimmedTitle,
                   });
                 }
               }}
               onKeyDown={(event) => {
-                if (event.key === "Enter") {
+                if (
+                  event.key === "Enter"
+                ) {
                   event.preventDefault();
+
                   event.currentTarget.blur();
                 }
               }}
@@ -427,7 +562,20 @@ export default function RichTextEditor({
           </div>
 
           <div className="flex shrink-0 items-center gap-2 pt-5">
-            <SaveIndicator state={saveState} />
+            <SaveIndicator
+              state={saveState}
+            />
+
+            <button
+              type="button"
+              title="Export as Markdown"
+              onClick={
+                exportAsMarkdown
+              }
+              className="rounded-lg border border-[#d8dee9] bg-white px-4 py-2 text-sm font-medium text-[#344054] transition hover:bg-[#f8fafc]"
+            >
+              Export .md
+            </button>
 
             {isOwner && (
               <button
@@ -448,7 +596,9 @@ export default function RichTextEditor({
             <ToolbarButton
               label="B"
               title="Bold"
-              active={editor?.isActive("bold")}
+              active={editor?.isActive(
+                "bold"
+              )}
               onClick={() =>
                 editor
                   ?.chain()
@@ -461,7 +611,9 @@ export default function RichTextEditor({
             <ToolbarButton
               label="I"
               title="Italic"
-              active={editor?.isActive("italic")}
+              active={editor?.isActive(
+                "italic"
+              )}
               onClick={() =>
                 editor
                   ?.chain()
@@ -562,7 +714,9 @@ export default function RichTextEditor({
           </div>
 
           <div className="min-h-[620px] px-12 py-10">
-            <EditorContent editor={editor} />
+            <EditorContent
+              editor={editor}
+            />
           </div>
         </div>
       </div>
@@ -616,28 +770,48 @@ export default function RichTextEditor({
                     Share with
                   </label>
 
-                  {shareUsers.length > 0 ? (
+                  {shareUsers.length >
+                  0 ? (
                     <div className="flex gap-2">
                       <select
-                        value={recipientId}
-                        onChange={(event) => {
+                        value={
+                          recipientId
+                        }
+                        onChange={(
+                          event
+                        ) => {
                           setRecipientId(
-                            event.target.value
+                            event.target
+                              .value
                           );
 
-                          setShareError("");
-                          setShareSuccess("");
+                          setShareError(
+                            ""
+                          );
+
+                          setShareSuccess(
+                            ""
+                          );
                         }}
                         className="min-w-0 flex-1 rounded-lg border border-[#d8dee9] bg-white px-3 py-2.5 text-sm text-[#344054] outline-none focus:border-[#3157d5] focus:ring-2 focus:ring-[#3157d5]/10"
                       >
                         {shareUsers.map(
                           (user) => (
                             <option
-                              key={user.id}
-                              value={user.id}
+                              key={
+                                user.id
+                              }
+                              value={
+                                user.id
+                              }
                             >
-                              {user.name} —{" "}
-                              {user.email}
+                              {
+                                user.name
+                              }{" "}
+                              —{" "}
+                              {
+                                user.email
+                              }
                             </option>
                           )
                         )}
@@ -661,8 +835,9 @@ export default function RichTextEditor({
                     </div>
                   ) : (
                     <div className="rounded-lg bg-[#f8fafc] px-3 py-3 text-sm text-[#667085]">
-                      All available demo users
-                      already have access.
+                      All available demo
+                      users already have
+                      access.
                     </div>
                   )}
                 </div>
@@ -683,20 +858,24 @@ export default function RichTextEditor({
                       {currentShares.map(
                         (share) => (
                           <div
-                            key={share.id}
+                            key={
+                              share.id
+                            }
                             className="flex items-center justify-between gap-3 rounded-lg border border-[#e9edf3] px-3 py-2.5"
                           >
                             <div className="min-w-0">
                               <p className="truncate text-sm font-medium text-[#344054]">
                                 {
-                                  share.user
+                                  share
+                                    .user
                                     .name
                                 }
                               </p>
 
                               <p className="truncate text-xs text-[#98a2b3]">
                                 {
-                                  share.user
+                                  share
+                                    .user
                                     .email
                                 }
                               </p>
