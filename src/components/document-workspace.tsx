@@ -29,7 +29,8 @@ const emptyCollection: DocumentCollection = {
 };
 
 export default function DocumentWorkspace() {
-  const [users, setUsers] = useState<User[]>([]);
+  const [users, setUsers] =
+    useState<User[]>([]);
 
   const [
     currentUserId,
@@ -70,7 +71,9 @@ export default function DocumentWorkspace() {
     useState("");
 
   const fileInputRef =
-    useRef<HTMLInputElement | null>(null);
+    useRef<HTMLInputElement | null>(
+      null
+    );
 
   const currentUser = useMemo(
     () =>
@@ -130,7 +133,9 @@ export default function DocumentWorkspace() {
           ) ?? data[0];
 
         if (aries) {
-          setCurrentUserId(aries.id);
+          setCurrentUserId(
+            aries.id
+          );
         }
       } catch (loadError) {
         setError(
@@ -195,8 +200,8 @@ export default function DocumentWorkspace() {
             }
 
             return (
-              availableDocuments[0]?.id ??
-              null
+              availableDocuments[0]
+                ?.id ?? null
             );
           }
         );
@@ -218,7 +223,9 @@ export default function DocumentWorkspace() {
       }, 0);
 
     return () => {
-      window.clearTimeout(timeoutId);
+      window.clearTimeout(
+        timeoutId
+      );
     };
   }, [loadDocuments]);
 
@@ -238,13 +245,16 @@ export default function DocumentWorkspace() {
         "/api/documents",
         {
           method: "POST",
+
           headers: {
             "Content-Type":
               "application/json",
           },
+
           body: JSON.stringify({
             userId: currentUserId,
-            title: "Untitled document",
+            title:
+              "Untitled document",
           }),
         }
       );
@@ -286,10 +296,6 @@ export default function DocumentWorkspace() {
     const file =
       event.target.files?.[0];
 
-    /*
-     * Reset the input immediately so the same
-     * file can be selected again after an error.
-     */
     event.target.value = "";
 
     if (
@@ -316,29 +322,35 @@ export default function DocumentWorkspace() {
       setImportingFile(true);
       setError("");
 
-      const text = await file.text();
+      const text =
+        await file.text();
 
       const response = await fetch(
         "/api/documents",
         {
           method: "POST",
+
           headers: {
             "Content-Type":
               "application/json",
           },
+
           body: JSON.stringify({
             userId: currentUserId,
+
             title:
               getTitleFromFileName(
                 file.name
               ),
+
             content:
               textToSafeHtml(text),
           }),
         }
       );
 
-      const body = await response.json();
+      const body =
+        await response.json();
 
       if (!response.ok) {
         throw new Error(
@@ -376,7 +388,11 @@ export default function DocumentWorkspace() {
             (document) =>
               document.id ===
               updatedDocument.id
-                ? updatedDocument
+                ? {
+                    ...updatedDocument,
+                    accessRole:
+                      document.accessRole,
+                  }
                 : document
           ),
 
@@ -385,7 +401,11 @@ export default function DocumentWorkspace() {
             (document) =>
               document.id ===
               updatedDocument.id
-                ? updatedDocument
+                ? {
+                    ...updatedDocument,
+                    accessRole:
+                      document.accessRole,
+                  }
                 : document
           ),
       })
@@ -649,9 +669,17 @@ function DocumentSection({
                     <div className="mt-0.5 truncate text-xs text-[#98a2b3]">
                       Shared by{" "}
                       {
-                        document
-                          .owner.name
+                        document.owner
+                          .name
                       }
+
+                      {document.accessRole ===
+                        "VIEWER" &&
+                        " · Viewer"}
+
+                      {document.accessRole ===
+                        "EDITOR" &&
+                        " · Editor"}
                     </div>
                   )}
                 </button>

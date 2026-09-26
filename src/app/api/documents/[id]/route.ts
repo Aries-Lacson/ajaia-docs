@@ -1,4 +1,8 @@
-import { NextRequest, NextResponse } from "next/server";
+import {
+  NextRequest,
+  NextResponse,
+} from "next/server";
+
 import { prisma } from "@/lib/prisma";
 
 type RouteContext = {
@@ -7,23 +11,14 @@ type RouteContext = {
   }>;
 };
 
-async function hasDocumentAccess(documentId: string, userId: string) {
-  return prisma.document.findFirst({
+async function getDocument(
+  id: string
+) {
+  return prisma.document.findUnique({
     where: {
-      id: documentId,
-      OR: [
-        {
-          ownerId: userId,
-        },
-        {
-          shares: {
-            some: {
-              userId,
-            },
-          },
-        },
-      ],
+      id,
     },
+
     include: {
       owner: {
         select: {
@@ -32,6 +27,7 @@ async function hasDocumentAccess(documentId: string, userId: string) {
           email: true,
         },
       },
+
       shares: {
         include: {
           user: {
@@ -52,32 +48,82 @@ export async function GET(
   context: RouteContext
 ) {
   try {
-    const { id } = await context.params;
-    const userId = request.nextUrl.searchParams.get("userId");
+    const { id } =
+      await context.params;
+
+    const userId =
+      request.nextUrl.searchParams.get(
+        "userId"
+      );
 
     if (!userId) {
       return NextResponse.json(
-        { error: "userId is required." },
-        { status: 400 }
+        {
+          error: "userId is required.",
+        },
+        {
+          status: 400,
+        }
       );
     }
 
-    const document = await hasDocumentAccess(id, userId);
+    const document =
+      await getDocument(id);
 
     if (!document) {
       return NextResponse.json(
-        { error: "Document not found or access denied." },
-        { status: 404 }
+        {
+          error:
+            "Document not found.",
+        },
+        {
+          status: 404,
+        }
       );
     }
 
-    return NextResponse.json(document);
+    const isOwner =
+      document.ownerId === userId;
+
+    const share =
+      document.shares.find(
+        (item) =>
+          item.userId === userId
+      );
+
+    if (!isOwner && !share) {
+      return NextResponse.json(
+        {
+          error:
+            "Document not found or access denied.",
+        },
+        {
+          status: 404,
+        }
+      );
+    }
+
+    return NextResponse.json({
+      ...document,
+
+      accessRole: isOwner
+        ? "OWNER"
+        : share?.role,
+    });
   } catch (error) {
-    console.error("Failed to load document:", error);
+    console.error(
+      "Failed to load document:",
+      error
+    );
 
     return NextResponse.json(
-      { error: "Unable to load document." },
-      { status: 500 }
+      {
+        error:
+          "Unable to load document.",
+      },
+      {
+        status: 500,
+      }
     );
   }
 }
@@ -87,25 +133,76 @@ export async function PATCH(
   context: RouteContext
 ) {
   try {
-    const { id } = await context.params;
+    const { id } =
+      await context.params;
+
     const body = await request.json();
 
     const userId =
-      typeof body.userId === "string" ? body.userId.trim() : "";
+      typeof body.userId === "string"
+        ? body.userId.trim()
+        : "";
 
     if (!userId) {
       return NextResponse.json(
-        { error: "userId is required." },
-        { status: 400 }
+        {
+          error: "userId is required.",
+        },
+        {
+          status: 400,
+        }
       );
     }
 
-    const existingDocument = await hasDocumentAccess(id, userId);
+    const existingDocument =
+      await getDocument(id);
 
     if (!existingDocument) {
       return NextResponse.json(
-        { error: "Document not found or access denied." },
-        { status: 404 }
+        {
+          error:
+            "Document not found.",
+        },
+        {
+          status: 404,
+        }
+      );
+    }
+
+    const isOwner =
+      existingDocument.ownerId ===
+      userId;
+
+    const share =
+      existingDocument.shares.find(
+        (item) =>
+          item.userId === userId
+      );
+
+    if (!isOwner && !share) {
+      return NextResponse.json(
+        {
+          error:
+            "Document not found or access denied.",
+        },
+        {
+          status: 404,
+        }
+      );
+    }
+
+    if (
+      !isOwner &&
+      share?.role !== "EDITOR"
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            "You have view-only access to this document.",
+        },
+        {
+          status: 403,
+        }
       );
     }
 
@@ -114,53 +211,88 @@ export async function PATCH(
       content?: string;
     } = {};
 
-    if (typeof body.title === "string") {
-      const title = body.title.trim();
+    if (
+      typeof body.title === "string"
+    ) {
+      const title =
+        body.title.trim();
 
       if (!title) {
         return NextResponse.json(
-          { error: "Document title cannot be empty." },
-          { status: 400 }
+          {
+            error:
+              "Document title cannot be empty.",
+          },
+          {
+            status: 400,
+          }
         );
       }
 
       data.title = title;
     }
 
-    if (typeof body.content === "string") {
-      data.content = body.content;
+    if (
+      typeof body.content === "string"
+    ) {
+      data.content =
+        body.content;
     }
 
-    if (Object.keys(data).length === 0) {
+    if (
+      Object.keys(data).length === 0
+    ) {
       return NextResponse.json(
-        { error: "No document changes were provided." },
-        { status: 400 }
+        {
+          error:
+            "No document changes were provided.",
+        },
+        {
+          status: 400,
+        }
       );
     }
 
-    const updatedDocument = await prisma.document.update({
-      where: {
-        id,
-      },
-      data,
-      include: {
-        owner: {
-          select: {
-            id: true,
-            name: true,
-            email: true,
+    const updatedDocument =
+      await prisma.document.update({
+        where: {
+          id,
+        },
+
+        data,
+
+        include: {
+          owner: {
+            select: {
+              id: true,
+              name: true,
+              email: true,
+            },
           },
         },
-      },
-    });
+      });
 
-    return NextResponse.json(updatedDocument);
+    return NextResponse.json({
+      ...updatedDocument,
+
+      accessRole: isOwner
+        ? "OWNER"
+        : "EDITOR",
+    });
   } catch (error) {
-    console.error("Failed to update document:", error);
+    console.error(
+      "Failed to update document:",
+      error
+    );
 
     return NextResponse.json(
-      { error: "Unable to update document." },
-      { status: 500 }
+      {
+        error:
+          "Unable to update document.",
+      },
+      {
+        status: 500,
+      }
     );
   }
 }

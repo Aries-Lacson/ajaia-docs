@@ -1,10 +1,18 @@
-import { NextRequest, NextResponse } from "next/server";
+import {
+  NextRequest,
+  NextResponse,
+} from "next/server";
+
 import { prisma } from "@/lib/prisma";
 
-export async function GET(request: NextRequest) {
+export async function GET(
+  request: NextRequest
+) {
   try {
     const userId =
-      request.nextUrl.searchParams.get("userId");
+      request.nextUrl.searchParams.get(
+        "userId"
+      );
 
     if (!userId) {
       return NextResponse.json(
@@ -17,50 +25,83 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    const [owned, shared] = await Promise.all([
-      prisma.document.findMany({
-        where: {
-          ownerId: userId,
-        },
-        orderBy: {
-          updatedAt: "desc",
-        },
-        include: {
-          owner: {
-            select: {
-              id: true,
-              name: true,
-              email: true,
-            },
-          },
-        },
-      }),
-
-      prisma.document.findMany({
-        where: {
-          shares: {
-            some: {
-              userId,
-            },
-          },
-          NOT: {
+    const [ownedRows, sharedRows] =
+      await Promise.all([
+        prisma.document.findMany({
+          where: {
             ownerId: userId,
           },
-        },
-        orderBy: {
-          updatedAt: "desc",
-        },
-        include: {
-          owner: {
-            select: {
-              id: true,
-              name: true,
-              email: true,
+
+          orderBy: {
+            updatedAt: "desc",
+          },
+
+          include: {
+            owner: {
+              select: {
+                id: true,
+                name: true,
+                email: true,
+              },
             },
           },
-        },
-      }),
-    ]);
+        }),
+
+        prisma.document.findMany({
+          where: {
+            shares: {
+              some: {
+                userId,
+              },
+            },
+
+            NOT: {
+              ownerId: userId,
+            },
+          },
+
+          orderBy: {
+            updatedAt: "desc",
+          },
+
+          include: {
+            owner: {
+              select: {
+                id: true,
+                name: true,
+                email: true,
+              },
+            },
+
+            shares: {
+              where: {
+                userId,
+              },
+
+              select: {
+                role: true,
+              },
+            },
+          },
+        }),
+      ]);
+
+    const owned = ownedRows.map(
+      (document) => ({
+        ...document,
+        accessRole: "OWNER" as const,
+      })
+    );
+
+    const shared = sharedRows.map(
+      ({ shares, ...document }) => ({
+        ...document,
+
+        accessRole:
+          shares[0]?.role ??
+          ("VIEWER" as const),
+      })
+    );
 
     return NextResponse.json({
       owned,
@@ -74,7 +115,8 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json(
       {
-        error: "Unable to load documents.",
+        error:
+          "Unable to load documents.",
       },
       {
         status: 500,
@@ -83,7 +125,9 @@ export async function GET(request: NextRequest) {
   }
 }
 
-export async function POST(request: NextRequest) {
+export async function POST(
+  request: NextRequest
+) {
   try {
     const body = await request.json();
 
@@ -113,14 +157,16 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const user = await prisma.user.findUnique({
-      where: {
-        id: userId,
-      },
-      select: {
-        id: true,
-      },
-    });
+    const user =
+      await prisma.user.findUnique({
+        where: {
+          id: userId,
+        },
+
+        select: {
+          id: true,
+        },
+      });
 
     if (!user) {
       return NextResponse.json(
@@ -139,9 +185,11 @@ export async function POST(request: NextRequest) {
           title:
             requestedTitle ||
             "Untitled document",
+
           content,
           ownerId: userId,
         },
+
         include: {
           owner: {
             select: {
@@ -153,9 +201,15 @@ export async function POST(request: NextRequest) {
         },
       });
 
-    return NextResponse.json(document, {
-      status: 201,
-    });
+    return NextResponse.json(
+      {
+        ...document,
+        accessRole: "OWNER",
+      },
+      {
+        status: 201,
+      }
+    );
   } catch (error) {
     console.error(
       "Failed to create document:",
@@ -164,7 +218,8 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json(
       {
-        error: "Unable to create document.",
+        error:
+          "Unable to create document.",
       },
       {
         status: 500,

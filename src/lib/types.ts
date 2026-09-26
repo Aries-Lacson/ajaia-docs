@@ -4,6 +4,11 @@ export type User = {
   email: string;
 };
 
+export type ShareRole =
+  | "OWNER"
+  | "EDITOR"
+  | "VIEWER";
+
 export type DocumentOwner = {
   id: string;
   name: string;
@@ -18,6 +23,7 @@ export type DocumentItem = {
   createdAt: string;
   updatedAt: string;
   owner: DocumentOwner;
+  accessRole?: ShareRole;
 };
 
 export type DocumentCollection = {
